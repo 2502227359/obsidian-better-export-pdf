@@ -1,8 +1,10 @@
-# Obsidian Better Export PDF
+# Obsidian Better Export PDF Local
 
 [English](./README.md) | 中文
 
-Better Export PDF 是一个 Obsidian PDF 导出增强插件，与官方的 PDF 导出功能相比，增加了导出预览、导出书签大纲和给 PDF 添加页码等功能。
+Better Export PDF Local 是一个本地维护版 Obsidian PDF 导出增强插件。它保留了导出预览、书签大纲、页眉页脚、PDF 元数据等能力，并针对大 Markdown 导出时的高 CPU/高内存占用做了性能修复。
+
+本地版的插件 ID 已改为 `better-export-pdf-local`，不会被 Obsidian 社区插件的自动更新覆盖。
 
 ## 功能
 
@@ -17,19 +19,20 @@ Better Export PDF 是一个 Obsidian PDF 导出增强插件，与官方的 PDF �
 - 🎈 多个笔记文件（整个目录或者指定文件）合并打印到一个 PDF 文件中
 - 🌸 整个目录中的笔记文件批量导出到单独的 PDF 文件中
 - 🍬 支持导出任意尺寸 PDF，可以将所有内容导出为一页
+- 🧯 大文档默认跳过自动 HTML 预览，点击导出时直接渲染
+- 🧊 PDF 预览限制页数和缩放比例，避免 canvas 占用大量内存
+- 🎨 导出时保留 Obsidian 当前主题样式
 - ... ...
 
 ## 安装
 
-在官方商店中搜索 [`Better Export PDF`](obsidian://show-plugin?id=better-export-pdf) 安装。
+这是本地维护版，请手动安装，不要通过社区商店或 BRAT 覆盖安装。
 
-### 手动安装
-
-1. 在 [Release](https://github.com/l1xnan/obsidian-better-export-pdf/releases) 页面，下载 zip 包
-2. 解压到: `{VaultFolder}/.obsidian/plugins/`
-3. 重启 Obdisian，并再插件管理器中启用插件。
-
-或者用 [BRAT Plugin](https://obsidian.md/plugins?id=obsidian42-brat)。
+1. 在库目录下创建插件目录：`{VaultFolder}/.obsidian/plugins/better-export-pdf-local/`
+2. 将构建产物中的 `main.js`、`manifest.json`、`styles.css` 放入该目录。
+3. 重启 Obsidian。
+4. 在插件管理器中启用 `Better Export PDF Local`。
+5. 如果已经安装了社区版 `Better Export PDF`，建议禁用或卸载社区版，避免菜单项重复。
 
 ## 使用
 
@@ -195,12 +198,3 @@ toc: true
 - [x] 完善默认 `@media print` css 样式；
 - [x] 支持将文档属性添加到 PDF 元数据中；
 - [x] 保留文档内链接跳转；
-
-## 赞助
-
-如果这个插件帮到了您，请点击 Star 或者我喝一杯奶茶吧！
-
-<div align="center">
-<img src="./assets/sponsor-chat.png" width="300px"/>
-<img src="./assets/sponsor-alipay.png" width="300px"/>
-</div>

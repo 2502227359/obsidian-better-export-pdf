@@ -5,7 +5,7 @@
   import { TFile } from "obsidian";
   import { getAllStyles, getPatchStyle, makeWebviewJs, renderMarkdown, type ParamType } from "../render";
   import * as electron from "electron";
-  import { px2mm, safeParseInt } from "../utils";
+  import { px2mm, safeParseInt, sleep } from "../utils";
   import { fixDoc } from "../render";
   import { exportToPDF, getOutputFile, getOutputPath } from "../pdf";
   import { icon } from "../actions";
@@ -144,7 +144,7 @@
   }
 
   export function handleOpenDevTools() {
-    webviews?.[-1]?.openDevTools();
+    webviews.at(-1)?.openDevTools();
   }
 
   function initWebviewEvents(preview: electron.WebviewTag, docObj: any) {

@@ -52,7 +52,7 @@ const DEFAULT_SETTINGS: BetterExportPdfPluginSettings = {
 };
 
 export default class BetterExportPdfPlugin extends Plugin {
-  settings: BetterExportPdfPluginSettings;
+  settings!: BetterExportPdfPluginSettings;
   i18n: Lang;
 
   constructor(app: App, manifest: PluginManifest) {
@@ -87,7 +87,7 @@ export default class BetterExportPdfPlugin extends Plugin {
       },
     });
     // this.addCommand({
-    //   id: "better-export-pdf:with-prev-setting",
+    //   id: "better-export-pdf-local:with-prev-setting",
     //   name: this.i18n.exportCurrentFileWithPrevious,
     //   checkCallback: (checking: boolean) => {
     //     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
@@ -113,7 +113,7 @@ export default class BetterExportPdfPlugin extends Plugin {
   registerEvents() {
     // Register the Export As HTML button in the file menu
     this.registerEvent(
-      this.app.workspace.on("file-menu", (menu, file: TFile | TFolder) => {
+      (this.app.workspace.on as any)("file-menu", (menu: Menu, file: TFile | TFolder) => {
         let title = file instanceof TFolder ? "Export folder to PDF" : "Better Export PDF";
         if (isDev) {
           title = `${title} (dev)`;
@@ -131,7 +131,7 @@ export default class BetterExportPdfPlugin extends Plugin {
       }),
     );
     this.registerEvent(
-      this.app.workspace.on("file-menu", (menu, file: TFile | TFolder) => {
+      (this.app.workspace.on as any)("file-menu", (menu: Menu, file: TFile | TFolder) => {
         if (file instanceof TFolder) {
           let title = "Export to PDF...";
           if (isDev) {

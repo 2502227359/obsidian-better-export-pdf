@@ -124,6 +124,69 @@ export type ParamType = {
   cleanup?: () => void;
 };
 
+const PRINT_PARKED_CLASS = "bep-print-parked";
+const PRINT_ACTIVE_CLASS = "bep-print-active";
+
+function clearPrintParkingStyles(el: HTMLElement) {
+  el.style.position = "";
+  el.style.left = "";
+  el.style.top = "";
+  el.style.width = "";
+  el.style.maxHeight = "";
+  el.style.overflow = "";
+  el.style.pointerEvents = "";
+  el.style.zIndex = "";
+  el.style.opacity = "";
+  el.style.display = "";
+}
+
+export function parkPrintElement(el: HTMLElement) {
+  clearPrintParkingStyles(el);
+  el.removeClass(PRINT_ACTIVE_CLASS);
+  el.removeClass(PRINT_PARKED_CLASS);
+  el.style.display = "none";
+}
+
+export function activatePrintElement(el: HTMLElement) {
+  clearPrintParkingStyles(el);
+  el.removeClass(PRINT_PARKED_CLASS);
+  el.addClass(PRINT_ACTIVE_CLASS);
+  el.style.display = "block";
+}
+
+function copyCssCustomProperties(source: Element, target: HTMLElement) {
+  const styles = getComputedStyle(source);
+  for (let i = 0; i < styles.length; i++) {
+    const prop = styles[i];
+    if (prop.startsWith("--")) {
+      target.style.setProperty(prop, styles.getPropertyValue(prop), styles.getPropertyPriority(prop));
+    }
+  }
+}
+
+export function preparePrintTheme(el: HTMLElement) {
+  const body = document.body;
+  const hadThemeLight = body.classList.contains("theme-light");
+  const hadThemeDark = body.classList.contains("theme-dark");
+
+  body.classList.add("theme-light");
+  body.classList.remove("theme-dark");
+  el.addClass("theme-light");
+  el.removeClass("theme-dark");
+
+  copyCssCustomProperties(body, el);
+
+  const viewEl = el.querySelector(".markdown-preview-view");
+  if (viewEl instanceof HTMLElement) {
+    copyCssCustomProperties(body, viewEl);
+  }
+
+  return () => {
+    body.classList.toggle("theme-light", hadThemeLight);
+    body.classList.toggle("theme-dark", hadThemeDark);
+  };
+}
+
 // 逆向Obdian官方打印函数
 export async function renderMarkdown({ app, file, config, extra }: ParamType) {
   const startTime = new Date().getTime();
@@ -207,7 +270,7 @@ export async function renderMarkdown({ app, file, config, extra }: ParamType) {
 
   const fragment = {
     children: undefined,
-    appendChild(e: DocumentFragment) {
+    appendChild(this: { children?: HTMLCollection }, e: DocumentFragment) {
       this.children = e?.children;
       throw new Error("exit");
     },
@@ -224,7 +287,7 @@ export async function renderMarkdown({ app, file, config, extra }: ParamType) {
   }
 
   const el = createFragment();
-  Array.from(fragment.children).forEach((item) => {
+  Array.from((fragment as HTMLElement).children).forEach((item) => {
     el.createDiv({}, (t) => {
       return t.appendChild(item);
     });
@@ -252,7 +315,8 @@ export async function renderMarkdown({ app, file, config, extra }: ParamType) {
   });
   await Promise.all(promises);
 
-  printEl.findAll("a.internal-link").forEach((el: HTMLAnchorElement) => {
+  printEl.findAll("a.internal-link").forEach((element) => {
+    const el = element as HTMLAnchorElement;
     const [title, anchor] = el.dataset.href?.split("#") ?? [];
 
     if ((!title || title?.length == 0 || title == file.basename) && anchor?.startsWith("^")) {
@@ -303,6 +367,7 @@ export async function renderMarkdownV2({ app, file, config, extra }: ParamType) 
   const markdown = modifyMarkdown({ app, file, data });
 
   await renderHtml({ app, markdown, file, comp, viewEl });
+  parkPrintElement(printEl);
 
   const cleanup = () => {
     printEl.detach();
@@ -390,7 +455,7 @@ async function renderHtml({
 }) {
   const fragment = {
     children: undefined,
-    appendChild(e: DocumentFragment) {
+    appendChild(this: { children?: HTMLCollection }, e: DocumentFragment) {
       this.children = e?.children;
       throw new Error("exit");
     },
@@ -407,7 +472,7 @@ async function renderHtml({
   }
 
   const el = createFragment();
-  Array.from(fragment.children).forEach((item) => {
+  Array.from((fragment as HTMLElement).children).forEach((item) => {
     el.createDiv({}, (t) => {
       return t.appendChild(item);
     });
@@ -435,7 +500,8 @@ async function renderHtml({
   });
   await Promise.all(promises);
 
-  viewEl.findAll("a.internal-link").forEach((el: HTMLAnchorElement) => {
+  viewEl.findAll("a.internal-link").forEach((element) => {
+    const el = element as HTMLAnchorElement;
     const [title, anchor] = el.dataset.href?.split("#") ?? [];
 
     if ((!title || title?.length == 0 || title == file.basename) && anchor?.startsWith("^")) {
@@ -461,7 +527,10 @@ export function fixDocV2(doc: Document | HTMLDivElement, title: string) {
 
 export function encodeEmbeds(doc: Document) {
   const spans = Array.from(doc.querySelectorAll("span.markdown-embed")).reverse();
-  spans.forEach((span: HTMLElement) => (span.innerHTML = encodeURIComponent(span.innerHTML)));
+  spans.forEach((span) => {
+    const el = span as HTMLElement;
+    el.innerHTML = encodeURIComponent(el.innerHTML);
+  });
 }
 
 export async function fixWaitRender(data: string, viewEl: HTMLElement) {

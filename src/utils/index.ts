@@ -6,7 +6,7 @@ export class TreeNode {
   title: string;
   level: number;
   children: TreeNode[] = [];
-  parent: TreeNode;
+  parent!: TreeNode;
   constructor(key: string, title: string, level: number) {
     this.key = key;
     this.title = title;
@@ -29,7 +29,8 @@ export function getHeadingTree(doc: Document | HTMLDivElement = document) {
   const root = new TreeNode("", "Root", 0);
   let prev = root;
 
-  headings.forEach((heading: HTMLElement) => {
+  headings.forEach((element) => {
+    const heading = element as HTMLElement;
     if (heading.style.display == "none") {
       return;
     }
@@ -58,7 +59,8 @@ export function getHeadingTree(doc: Document | HTMLDivElement = document) {
 // Enhanced to support both Obsidian wikilinks and standard markdown anchor links
 export function modifyDest(doc: Document | HTMLDivElement) {
   const data = new Map();
-  doc.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach((heading: HTMLElement, i) => {
+  doc.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach((element, i) => {
+    const heading = element as HTMLElement;
     const link = document.createElement("a") as HTMLAnchorElement;
     const flag = `${heading.tagName.toLowerCase()}-${i}`;
     link.href = `af://${flag}`;
@@ -106,7 +108,8 @@ export function fixAnchors(doc: Document | HTMLDivElement, dest: Map<string, str
   const lowerDest = convertMapKeysToLowercase(dest);
 
   // Handle Obsidian internal links (wikilink-style)
-  doc.querySelectorAll("a.internal-link").forEach((el: HTMLAnchorElement, i) => {
+  doc.querySelectorAll("a.internal-link").forEach((element) => {
+    const el = element as HTMLAnchorElement;
     const [title, anchor] = el.dataset.href?.split("#") ?? [];
 
     if (anchor?.startsWith("^")) {
@@ -126,7 +129,8 @@ export function fixAnchors(doc: Document | HTMLDivElement, dest: Map<string, str
   });
 
   // Handle standard markdown anchor links like [text](#heading)
-  doc.querySelectorAll("a[href^='#']").forEach((el: HTMLAnchorElement) => {
+  doc.querySelectorAll("a[href^='#']").forEach((element) => {
+    const el = element as HTMLAnchorElement;
     const href = el.getAttribute("href");
     if (!href) return;
 
@@ -264,11 +268,12 @@ export function getDerivedLightVars() {
         for (const rule of rules) {
           if (rule.type !== CSSRule.STYLE_RULE) continue;
 
-          const selector = rule.selectorText;
+          const styleRule = rule as CSSStyleRule;
+          const selector = styleRule.selectorText;
 
           // 1. 收集 .theme-light 中主动声明的变量
           if (selector.includes(".theme-light")) {
-            const style = rule.style;
+            const style = styleRule.style;
             for (let i = 0; i < style.length; i++) {
               const prop = style[i];
               if (prop.startsWith("--")) {
@@ -279,7 +284,7 @@ export function getDerivedLightVars() {
 
           // 2. 收集 body 或 .theme-dark 中声明的衍生变量（含有 var( 的变量）
           if (selector.includes("body") || selector.includes(".theme-dark")) {
-            const style = rule.style;
+            const style = styleRule.style;
             for (let i = 0; i < style.length; i++) {
               const prop = style[i];
               if (prop.startsWith("--")) {

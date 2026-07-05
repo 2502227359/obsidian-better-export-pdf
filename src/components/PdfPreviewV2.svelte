@@ -3,9 +3,16 @@
   import type BetterExportPdfPlugin from "../main";
   import type { ExportConfigType, ExportConfigModal, DocType, FileListType, DocV2Type } from "../modal";
   import { TFile } from "obsidian";
-  import { fixDocV2, printToPdf, renderMarkdownV2 } from "../render";
+  import {
+    activatePrintElement,
+    fixDocV2,
+    parkPrintElement,
+    preparePrintTheme,
+    printToPdf,
+    renderMarkdownV2,
+  } from "../render";
   import * as electron from "electron";
-  import { getHeadingTree, safeParseInt } from "../utils";
+  import { getHeadingTree, px2mm, safeParseInt, sleep } from "../utils";
   import pLimit from "p-limit";
   import { icon, mountCanvas, mountNode } from "../actions";
   const fs = require("fs").promises;
@@ -17,7 +24,12 @@
   import { Mutex } from "../utils/mutex";
   import { initRenderStates, completeRenderState, type RenderState } from "../utils/renderStates";
   import { PageSizeCalculator } from "../utils/pageSize";
- import { px2mm } from "../utils";
+
+  const AUTO_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
+  const AUTO_PREVIEW_MAX_FILES = 40;
+  const LARGE_RENDER_CONCURRENCY = 2;
+  const PDF_PREVIEW_MAX_PAGES = 30;
+  const PDF_PREVIEW_SCALE = 1.25;
 
   let {
     modal,
@@ -42,6 +54,10 @@
   let canvasDocs = $state<HTMLCanvasElement[]>([]);
   let pdfCaches = $state<Record<string, string[]>>({});
   let preConfig = $state.snapshot(config);
+  let autoPreviewSkipped = $state(false);
+  let autoPreviewSkipMessage = $state("");
+  let pdfPreviewLimitMessage = $state("");
+  let pdfRenderPromise: Promise<void> | null = null;
 
   const printOptions = $derived(makePrintOptions({ ...settings, ...config }));
   const pageSizeCalc = new PageSizeCalculator(config);
@@ -54,16 +70,43 @@
     await calcPageSize();
   }
 
+  function totalSourceBytes(data: FileListType) {
+    return data.reduce((total, item) => total + (item.file.stat?.size ?? 0), 0);
+  }
+
+  function formatBytes(bytes: number) {
+    if (bytes < 1024 * 1024) {
+      return `${Math.ceil(bytes / 1024)} KB`;
+    }
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function shouldSkipAutoPreview(data: FileListType) {
+    return data.length > AUTO_PREVIEW_MAX_FILES || totalSourceBytes(data) > AUTO_PREVIEW_MAX_BYTES;
+  }
+
+  async function renderDocsForExport() {
+    const { data } = await modal.getAllFilesV2();
+    renderStates = initRenderStates(data);
+    return renderFiles(data, (i) => {
+      renderStates = completeRenderState(renderStates, i);
+    });
+  }
+
   async function renderFiles(data: FileListType, cb?: (i: number) => void) {
-    const concurrency = safeParseInt(settings.concurrency) || 5;
+    const configuredConcurrency = safeParseInt(settings.concurrency) || 5;
+    const concurrency = shouldSkipAutoPreview(data)
+      ? Math.min(configuredConcurrency, LARGE_RENDER_CONCURRENCY)
+      : configuredConcurrency;
     const limit = pLimit(concurrency);
+    const currentConfig = $state.snapshot(config);
     console.debug("file list data:", data);
     const inputs = data.map((param, i) =>
       limit(async () => {
         const res = await renderMarkdownV2({
           app: modal.app,
           file: param.file,
-          config,
+          config: currentConfig,
         });
         cb?.(i);
         return res;
@@ -77,13 +120,15 @@
       _docs = modal.mergeDocV2(_docs);
     }
     return _docs.map(({ doc, ...rest }) => {
-      return { ...rest, doc: fixDocV2(doc, doc.title) as HTMLDivElement };
+      return { ...rest, doc: fixDocV2(doc, rest.file?.basename ?? doc.title) as HTMLDivElement };
     });
   }
 
-  export async function renderPreview(render = true) {
+  export async function renderPreview(render = true, initialData?: FileListType) {
     if (render) {
-      const { data } = await modal.getAllFilesV2();
+      const data = initialData ?? (await modal.getAllFilesV2()).data;
+      autoPreviewSkipped = false;
+      autoPreviewSkipMessage = "";
       renderStates = initRenderStates(data);
       docs = await renderFiles(data, (i) => {
         renderStates = completeRenderState(renderStates, i);
@@ -121,10 +166,25 @@
     if (!previewEl) return;
     pageSizeCalc.startObserver(previewEl);
 
-    // Initial render
-    renderPreview(true);
+    let mounted = true;
+    void (async () => {
+      const { data } = await modal.getAllFilesV2();
+      if (!mounted) return;
+
+      if (shouldSkipAutoPreview(data)) {
+        const totalBytes = totalSourceBytes(data);
+        autoPreviewSkipped = true;
+        autoPreviewSkipMessage = `Large document preview skipped (${data.length} files, ${formatBytes(totalBytes)}). Export will render directly.`;
+        renderStates = [];
+        calcPageSize();
+        return;
+      }
+
+      await renderPreview(true, data);
+    })();
 
     return () => {
+      mounted = false;
       pageSizeCalc.stopObserver();
     };
   });
@@ -132,6 +192,8 @@
   onDestroy(() => {
     // 只清理当前组件内部的 .print 元素
     document.querySelectorAll(".print").forEach((el) => el.remove());
+    canvasDocs = [];
+    void cleanupPdfCache();
   });
 
   $effect(() => {
@@ -144,11 +206,13 @@
     el,
     outputFile,
     title,
+    frontMatter,
     onlyPreview = false,
   }: {
     el: HTMLDivElement;
     outputFile: string;
     title: string;
+    frontMatter?: DocType["frontMatter"];
     onlyPreview?: boolean;
   }) {
     console.debug("printOptions:", printOptions);
@@ -170,7 +234,7 @@
 
     data = await editPDF(data, {
       headings: getHeadingTree(el as unknown as Document),
-      frontMatter: docs[0].frontMatter,
+      frontMatter: frontMatter ?? docs[0]?.frontMatter,
       displayMetadata: settings?.displayMetadata,
       maxLevel: safeParseInt(settings?.maxLevel, 6),
     });
@@ -196,26 +260,42 @@
     const currentTitle = document.title;
 
     docs.forEach(({ doc }) => {
-      (doc as HTMLElement).style.display = "none";
+      parkPrintElement(doc as HTMLElement);
     });
 
-    for (const [i, outfile] of outfiles.entries()) {
-      const { doc, file } = docs[i] as { doc: HTMLDivElement; file: TFile };
-      const title = file.basename;
-      doc.style.display = "block";
-      await sleep(200);
+    try {
+      for (const [i, outfile] of outfiles.entries()) {
+        const { doc, file, frontMatter } = docs[i] as {
+          doc: HTMLDivElement;
+          file: TFile;
+          frontMatter?: DocType["frontMatter"];
+        };
+        const title = file.basename;
+        const restoreTheme = preparePrintTheme(doc);
+        activatePrintElement(doc);
+        try {
+          await sleep(500);
 
-      await exportToPDF({ el: doc, outputFile: outfile, title, onlyPreview });
-      doc.style.display = "none";
-      if (cb) {
-        await cb(outfile);
+          await exportToPDF({ el: doc, outputFile: outfile, title, frontMatter, onlyPreview });
+          if (cb) {
+            await cb(outfile);
+          }
+        } finally {
+          parkPrintElement(doc);
+          restoreTheme();
+        }
       }
+    } finally {
+      docs.forEach(({ doc }) => {
+        parkPrintElement(doc as HTMLElement);
+      });
+      document.title = currentTitle;
     }
-    document.title = currentTitle;
   }
 
   export async function handlePrintToPDF() {
     const title = (modal.file as TFile)?.basename ?? modal.file?.name;
+    let exportDocs = docs;
 
     const files = [];
     if (modal.multiplePdf) {
@@ -223,88 +303,144 @@
       if (!outputPath) {
         return false;
       }
-      files.push(...docs.map((item) => `${outputPath}/${item.file.basename}.pdf`));
+      if (exportDocs.length === 0) {
+        exportDocs = await renderDocsForExport();
+      }
+      files.push(...exportDocs.map((item) => `${outputPath}/${item.file.basename}.pdf`));
     } else {
       const outputFile = await getOutputFile(title, settings.isTimestamp);
       if (!outputFile) {
         return false;
       }
+      if (exportDocs.length === 0) {
+        exportDocs = await renderDocsForExport();
+      }
       files.push(outputFile);
     }
 
-    await printDocs({ docs, outfiles: files });
+    await printDocs({ docs: exportDocs, outfiles: files });
     return true;
   }
 
+  async function cleanupPdfCache(keepKey?: string) {
+    const nextCaches: Record<string, string[]> = {};
+
+    for (const [key, files] of Object.entries(pdfCaches)) {
+      if (key === keepKey) {
+        nextCaches[key] = files;
+        continue;
+      }
+
+      for (const file of files) {
+        await fs.unlink(file).catch(() => {});
+      }
+    }
+
+    pdfCaches = nextCaches;
+  }
+
   async function renderPdf() {
+    if (pdfRenderPromise) {
+      return pdfRenderPromise;
+    }
+
+    pdfRenderPromise = renderPdfInternal().finally(() => {
+      pdfRenderPromise = null;
+    });
+    return pdfRenderPromise;
+  }
+
+  async function renderPdfInternal() {
     // 1. 加载 PDF.js 库
     rendering = true;
+    pdfPreviewLimitMessage = "";
+    canvasDocs = [];
 
-    const pdfjsLib = await loadPdfJs();
-    const tempDir = os.tmpdir();
-
-    let numPages = 0;
-
-    async function renderCanvas(tmpfile: string) {
-      // 2. 读取文件为 ArrayBuffer
-      const content = await fs.readFile(tmpfile);
-
-      // // 3. 加载文档
-      const loadingTask = pdfjsLib.getDocument({ data: content });
-      const pdf = await loadingTask.promise;
-
-      console.debug("loading tmp file", pdf.numPages);
-
-      // 4. 循环处理每一页
-      for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-
-        // 创建 Canvas 节点
-        const canvas = document.createElement("canvas");
-        const context = canvas.getContext("2d");
-
-        const viewport = page.getViewport({ scale: 5 }); // 设置缩放
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-
-        // 渲染到 Canvas
-        await page.render({
-          canvasContext: context,
-          viewport: viewport,
-        }).promise;
-
-        // 5. 更新或追加
-        if (numPages < canvasDocs.length) {
-          canvasDocs[numPages] = canvas; // 覆盖已有位置
-        } else {
-          canvasDocs.push(canvas); // 追加新元素
+    try {
+      if (docs.length === 0) {
+        if (autoPreviewSkipped) {
+          pdfPreviewLimitMessage = "PDF preview is disabled for large documents to reduce memory usage. Export will render directly.";
+          return;
         }
-        numPages += 1;
+
+        await renderPreview(true);
       }
-    }
 
-    const key = JSON.stringify(config);
-    if (!pdfCaches[key]) {
-      // 生成一个唯一的文件名
+      const pdfjsLib = await loadPdfJs();
+      const tempDir = os.tmpdir();
 
-      const tempFiles = docs.map(({ file }) =>
-        path.join(tempDir, `obsidian-temp-${file.path.replace(/[/\\]/g, "_")}-${Date.now()}.pdf`),
-      );
-      console.debug("tempFiles", tempFiles);
+      let numPages = 0;
 
-      await printDocs({ docs, outfiles: tempFiles, cb: renderCanvas, onlyPreview: true });
+      async function renderCanvas(tmpfile: string) {
+        if (numPages >= PDF_PREVIEW_MAX_PAGES) {
+          pdfPreviewLimitMessage = `PDF preview limited to the first ${PDF_PREVIEW_MAX_PAGES} pages to reduce memory usage.`;
+          return;
+        }
 
-      pdfCaches[key] = tempFiles;
-    } else {
-      console.debug(key, pdfCaches[key]);
-      for (const file of pdfCaches[key]) {
-        await renderCanvas(file);
+        // 2. 读取文件为 ArrayBuffer
+        const content = await fs.readFile(tmpfile);
+
+        // // 3. 加载文档
+        const loadingTask = pdfjsLib.getDocument({ data: content });
+        const pdf = await loadingTask.promise;
+
+        console.debug("loading tmp file", pdf.numPages);
+
+        const pagesToRender = Math.min(pdf.numPages, PDF_PREVIEW_MAX_PAGES - numPages);
+        if (pagesToRender < pdf.numPages) {
+          pdfPreviewLimitMessage = `PDF preview limited to the first ${PDF_PREVIEW_MAX_PAGES} pages to reduce memory usage.`;
+        }
+
+        // 4. 循环处理每一页
+        for (let i = 1; i <= pagesToRender; i++) {
+          const page = await pdf.getPage(i);
+
+          // 创建 Canvas 节点
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d");
+          if (!context) continue;
+
+          const viewport = page.getViewport({ scale: PDF_PREVIEW_SCALE }); // 设置缩放
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
+
+          // 渲染到 Canvas
+          await page.render({
+            canvasContext: context,
+            viewport: viewport,
+          }).promise;
+
+          canvasDocs.push(canvas);
+          numPages += 1;
+        }
       }
-    }
-    canvasDocs.length = numPages;
-    rendering = false;
 
-    console.debug("loaded tmp canvas pages:", numPages);
+      const key = JSON.stringify($state.snapshot(config));
+      await cleanupPdfCache(key);
+      if (!pdfCaches[key]) {
+        // 生成一个唯一的文件名
+
+        const tempFiles = docs.map(({ file }) =>
+          path.join(tempDir, `obsidian-temp-${file.path.replace(/[/\\]/g, "_")}-${Date.now()}.pdf`),
+        );
+        console.debug("tempFiles", tempFiles);
+
+        await printDocs({ docs, outfiles: tempFiles, cb: renderCanvas, onlyPreview: true });
+
+        pdfCaches = { ...pdfCaches, [key]: tempFiles };
+      } else {
+        console.debug(key, pdfCaches[key]);
+        for (const file of pdfCaches[key]) {
+          await renderCanvas(file);
+        }
+      }
+
+      canvasDocs = canvasDocs.slice(0, numPages);
+
+      console.debug("loaded tmp canvas pages:", numPages);
+    } finally {
+      rendering = false;
+    }
   }
 
   export function handleOpenDevTools() {
@@ -367,6 +503,12 @@
 
 <div class="print-preview">
   <div class="progress">
+    {#if autoPreviewSkipped}
+      <div class="preview-note">{autoPreviewSkipMessage}</div>
+    {/if}
+    {#if pdfPreviewLimitMessage}
+      <div class="preview-note">{pdfPreviewLimitMessage}</div>
+    {/if}
     {#if renderStates.length > 0 && !renderStates.every((item) => item.status)}
       <div>Rendering...</div>
       {#each renderStates as item}
@@ -417,5 +559,12 @@
     flex-direction: row;
     align-items: center;
     justify-content: center;
+  }
+
+  .preview-note {
+    padding: 8px 10px;
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    border-bottom: 1px solid var(--background-modifier-border);
   }
 </style>

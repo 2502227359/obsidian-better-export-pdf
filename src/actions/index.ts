@@ -203,6 +203,8 @@ export function mountNode(node: HTMLElement, doc: any) {
 
     const child = newDoc.cloneNode(true);
     child.removeClass("theme-light");
+    child.removeClass("bep-print-parked");
+    child.removeClass("bep-print-active");
     child.style.display = "block";
     node.appendChild(child);
   };

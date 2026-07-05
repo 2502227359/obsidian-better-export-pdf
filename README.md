@@ -1,8 +1,10 @@
-# Obsidian Better Export PDF
+# Obsidian Better Export PDF Local
 
 English | [中文](./README.zh.md)
 
-Better Export PDF is an Obsidian PDF export enhancement plugin that adds the ability to export bookmarks outline, export preview and add page numbers to PDF compared to the official PDF export function.
+Better Export PDF Local is a locally maintained Obsidian PDF export plugin. It keeps export preview, PDF outlines, headers/footers, PDF metadata, and internal link handling, while adding performance fixes for exporting large Markdown files.
+
+The local plugin ID is `better-export-pdf-local`, so Obsidian will not treat it as the community plugin and overwrite it through automatic updates.
 
 ## Features
 
@@ -17,19 +19,20 @@ Compared to the official Export PDF feature:
 - 🎈Export multiple Markdown files(folder or specified files) into one PDF file
 - 🌸Batch export multiple PDF files
 - 🍬Support exporting PDFs in any size, and can export all content onto a single page
+- 🧯Skip automatic HTML preview for large documents and render directly when exporting
+- 🧊Limit PDF preview pages and canvas scale to reduce memory usage
+- 🎨Preserve the active Obsidian theme styles during export
 - ... ...
 
 ## Installation
 
-In Obsidian go to `Settings > Third-party plugins > Community Plugins > Browse` and search for [`Better Export PDF`](obsidian://show-plugin?id=better-export-pdf).
+This is a local maintenance fork. Install it manually instead of installing over it from the community plugin store or BRAT.
 
-### Manual installation
-
-1. Download the .zip file from [the latest Release](https://github.com/l1xnan/obsidian-better-export-pdf/releases), or from any other release version.
-2. Unzip into: `{VaultFolder}/.obsidian/plugins/`
-3. Reload Obsidian and enable the plug-in.
-
-or use the [BRAT Plugin](https://obsidian.md/plugins?id=obsidian42-brat).
+1. Create the plugin directory: `{VaultFolder}/.obsidian/plugins/better-export-pdf-local/`
+2. Copy `main.js`, `manifest.json`, and `styles.css` from the build output into that directory.
+3. Reload Obsidian.
+4. Enable `Better Export PDF Local` in the plugin manager.
+5. If the community `Better Export PDF` plugin is installed, disable or uninstall it to avoid duplicate menu entries.
 
 ## Usage
 
@@ -157,16 +160,3 @@ In the export dialog, select `Custom` for **Page Size** and set **Margin** to `N
 - [ ] Improves default `@media print` css style;
 - [x] Support add PDF metadata from front matter;
 - [x] Export internal links within file;
-
-## Support This Plugin
-
-This plugin takes a lot of work to maintain and continue adding features. If you want to fund the continued development of this plugin you can do so here:
-
-<div align="center">
- <a href="https://www.buymeacoffee.com/l1xnan"><img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=&slug=nathangeorge&button_colour=6a8696&font_colour=ffffff&font_family=Poppins&outline_colour=000000&coffee_colour=FFDD00"></a>
-
-[PayPal](https://paypal.me/l1xnan) or [WeChat or Alipay](./README.zh.md#赞助)
-
-</div>
-
----

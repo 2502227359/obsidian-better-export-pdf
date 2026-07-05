@@ -8,17 +8,6 @@ function setAttributes(element: HTMLTextAreaElement, attributes: { [x: string]: 
   }
 }
 
-export const renderBuyMeACoffeeBadge = (contentEl: HTMLElement | DocumentFragment, width = 175) => {
-  const linkEl = contentEl.createEl("a", {
-    href: "https://www.buymeacoffee.com/l1xnan",
-  });
-  const imgEl = linkEl.createEl("img");
-  imgEl.src =
-    "https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=&slug=nathangeorge&button_colour=6a8696&font_colour=ffffff&font_family=Poppins&outline_colour=000000&coffee_colour=FFDD00";
-  imgEl.alt = "Buy me a coffee";
-  imgEl.width = width;
-};
-
 export default class ConfigSettingTab extends PluginSettingTab {
   plugin: BetterExportPdfPlugin;
   i18n: Lang;
@@ -34,12 +23,9 @@ export default class ConfigSettingTab extends PluginSettingTab {
 
     containerEl.empty();
 
-    const supportDesc = new DocumentFragment();
-    supportDesc.createDiv({
-      text: "Support the continued development of this plugin.",
-    });
-    new Setting(containerEl).setDesc(supportDesc);
-    renderBuyMeACoffeeBadge(containerEl);
+    new Setting(containerEl)
+      .setName("Better Export PDF Local")
+      .setDesc("Local maintenance fork with large-document export performance fixes.");
     new Setting(containerEl).setName(this.i18n.settings.version).addDropdown((dropdown) => {
       dropdown
         .addOptions(Object.fromEntries(["1", "2"].map((v) => [v, `v${v}`])))

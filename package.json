@@ -1,7 +1,7 @@
 {
-  "name": "obsidian-better-export-pdf",
-  "version": "2.0.3",
-  "description": "This is a sample plugin for Obsidian (https://obsidian.md)",
+  "name": "obsidian-better-export-pdf-local",
+  "version": "2.0.4",
+  "description": "Local maintained Obsidian PDF export plugin with large-document performance fixes.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
@@ -38,14 +38,12 @@
     "pdf-lib": "^1.17.1"
   },
   "obsidian": {
-    "id": "better-export-pdf",
-    "name": "Better Export PDF",
-    "version": "2.0.0",
+    "id": "better-export-pdf-local",
+    "name": "Better Export PDF Local",
+    "version": "2.0.4",
     "minAppVersion": "0.15.0",
-    "description": "Export your notes to PDF, support export preview, add bookmarks outline and header/footer.",
-    "author": "l1xnan",
-    "authorUrl": "https://github.com/l1xnan",
-    "fundingUrl": "https://www.buymeacoffee.com/l1xnan",
+    "description": "Local maintained PDF export plugin with large-document performance fixes.",
+    "author": "Local maintenance fork",
     "isDesktopOnly": true
   }
 }

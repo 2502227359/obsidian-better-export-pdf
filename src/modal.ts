@@ -5,7 +5,7 @@ import path from "path";
 import { mount, unmount } from "svelte";
 import i18n, { type Lang } from "./i18n";
 import type BetterExportPdfPlugin from "./main";
-import { renderMarkdown, type ParamType } from "./render";
+import { parkPrintElement, renderMarkdown, type ParamType } from "./render";
 import { traverseFolder, getDerivedLightVars, injectLightVarsPatch, removeLightVarsPatch } from "./utils";
 import ModalUI from "./components/ModalUI.svelte";
 
@@ -56,7 +56,7 @@ export class ExportConfigModal extends Modal {
   i18n: Lang;
 
   // Svelte component instance
-  private component?: ModalUI;
+  private component?: ReturnType<typeof mount>;
 
   constructor(plugin: BetterExportPdfPlugin, file: TFile | TFolder, multiplePdf?: boolean) {
     super(plugin.app);
@@ -77,7 +77,7 @@ export class ExportConfigModal extends Modal {
       marginLeft: "10",
       marginRight: "10",
       displayHeader: plugin.settings.displayHeader ?? true,
-      displayFooter: plugin.settings.displayHeader ?? true,
+      displayFooter: plugin.settings.displayFooter ?? true,
       cssSnippet: "0",
       ...(plugin.settings.prevConfig ?? {}),
     } as ExportConfigType;
@@ -183,13 +183,14 @@ export class ExportConfigModal extends Modal {
 
   mergeDoc(docs: DocType[]) {
     const { doc: doc0, frontMatter, file } = docs[0];
+    const ownerDoc = doc0 instanceof Document ? doc0 : doc0.ownerDocument;
     const sections = [];
     for (const { doc } of docs) {
       const element = doc.querySelector(".markdown-preview-view");
       if (element) {
-        const section = doc0.createElement("section");
+        const section = ownerDoc.createElement("section");
         Array.from(element.children).forEach((child) => {
-          section.appendChild(doc0.importNode(child, true));
+          section.appendChild(ownerDoc.importNode(child, true));
         });
         sections.push(section);
       }
@@ -205,7 +206,7 @@ export class ExportConfigModal extends Modal {
   }
 
   mergeDocV2(docs: DocV2Type[]): DocV2Type[] {
-    const printEl = document.body.createDiv("print");
+    const printEl = document.body.createDiv("print theme-light");
 
     for (const { doc } of docs) {
       const viewEl = doc.querySelector(".markdown-preview-view");
@@ -214,6 +215,7 @@ export class ExportConfigModal extends Modal {
       }
       document.body.removeChild(doc);
     }
+    parkPrintElement(printEl);
     return [{ ...docs[0], doc: printEl }];
   }
 
