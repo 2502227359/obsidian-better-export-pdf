@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
 import esbuild from "esbuild";
-import { PDFDocument, PDFName } from "pdf-lib";
+import { PDFArray, PDFDocument, PDFName, decodePDFRawStream } from "pdf-lib";
 
 const require = createRequire(import.meta.url);
 
@@ -194,3 +194,89 @@ test("applyWatermarkToPdfBytes embeds shared XObjects once and writes Multiply b
   assert.equal(imageRefs.size, 2, "Should reuse exactly 1 text XObject and 1 logo XObject across all 4 pages");
   assert.ok(multiplyCount >= 4, `Expected Multiply ExtGState on every page, got ${multiplyCount}`);
 });
+
+test("pickRandomLogoAngle stays within [-35, 35] and retries when too close to previous page angle", () => {
+  const seq = [0.5, 0.52, 0.1, 0.9]; // 0 -> 0°; next 0.52 -> 1° (diff < 10, retries -> 0.1 -> -28°)
+  let idx = 0;
+  const rng = () => seq[idx++];
+
+  const first = wm.pickRandomLogoAngle(null, rng);
+  assert.equal(first, 0);
+
+  const second = wm.pickRandomLogoAngle(first, rng);
+  assert.ok(second >= -35 && second <= 35);
+  assert.ok(Math.abs(second - first) >= 10, `Expected distinct angle from ${first}, got ${second}`);
+});
+
+function extractCmLines(pdfDoc, page) {
+  const contents = page.node.Contents();
+  const refs = contents instanceof PDFArray ? contents.asArray() : [contents];
+  const full = refs
+    .map((ref) => {
+      const raw = pdfDoc.context.lookup(ref);
+      return Buffer.from(decodePDFRawStream(raw).decode()).toString("latin1");
+    })
+    .join("\n");
+  return full
+    .split(/\r?\n/)
+    .filter((line) => line.endsWith(" cm"))
+    .join("\n");
+}
+
+test("applyWatermarkToPdfBytes rotates logo pages differently when logoRandomRotate is enabled", async () => {
+  const srcDoc = await PDFDocument.create();
+  for (let i = 0; i < 3; i++) {
+    srcDoc.addPage([595, 842]);
+  }
+  const srcBytes = await srcDoc.save();
+
+  const resolvedLogo = wm.resolveEffectiveWatermark(
+    wm.mergeWatermarkSettings({
+      enabled: true,
+      mode: "logo",
+      logoDataUrl: TINY_PNG_DATA_URL,
+      logoLayout: "center",
+      logoWidth: 180,
+      logoRandomRotate: true,
+      opacity: 0.2,
+      rotate: 0,
+    }),
+    { modalEnabled: true },
+  );
+
+  const rngValues = [0.1, 0.9, 0.3];
+  let idx = 0;
+  const outLogoBytes = await wm.applyWatermarkToPdfBytes(srcBytes, resolvedLogo, {
+    random: () => rngValues[idx++ % rngValues.length],
+  });
+
+  const outLogoDoc = await PDFDocument.load(outLogoBytes);
+  assert.equal(outLogoDoc.getPageCount(), 3);
+
+  const logoCm = outLogoDoc.getPages().map((page) => extractCmLines(outLogoDoc, page));
+  assert.ok(logoCm[0].includes("cm"));
+  assert.notEqual(logoCm[0], logoCm[1]);
+  assert.notEqual(logoCm[1], logoCm[2]);
+
+  // Text mode must stay fixed at config.rotate even if logoRandomRotate is true
+  const resolvedText = wm.resolveEffectiveWatermark(
+    wm.mergeWatermarkSettings({
+      enabled: true,
+      mode: "text",
+      text: "Fixed Text",
+      textLayout: "center",
+      logoRandomRotate: true,
+      rotate: 30,
+    }),
+    { modalEnabled: true },
+  );
+  const outTextBytes = await wm.applyWatermarkToPdfBytes(srcBytes, resolvedText, {
+    renderTextPng: () => ({ bytes: TINY_PNG_BYTES, width: 100, height: 30 }),
+    random: () => rngValues[idx++ % rngValues.length],
+  });
+  const outTextDoc = await PDFDocument.load(outTextBytes);
+  const textCm = outTextDoc.getPages().map((page) => extractCmLines(outTextDoc, page));
+  assert.equal(textCm[0], textCm[1]);
+  assert.equal(textCm[1], textCm[2]);
+});
+

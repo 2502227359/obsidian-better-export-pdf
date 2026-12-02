@@ -18,6 +18,7 @@ export interface BetterExportPdfPluginSettings {
   prevConfig?: ExportConfigType;
 
   showTitle: boolean;
+  defaultScale: number;
   maxLevel: string;
 
   displayHeader: boolean;
@@ -45,6 +46,7 @@ const DEFAULT_FOOTER_TEMPLATE = `<div style="width: 100vw;font-size:10px;text-al
 
 const DEFAULT_SETTINGS: BetterExportPdfPluginSettings = {
   showTitle: true,
+  defaultScale: 100,
   maxLevel: "6",
 
   displayHeader: true,
@@ -212,6 +214,8 @@ export default class BetterExportPdfPlugin extends Plugin {
       }
     }
 
+    const rawScale = Number(merged.defaultScale);
+    merged.defaultScale = Number.isFinite(rawScale) ? Math.min(200, Math.max(10, Math.round(rawScale))) : 100;
     merged.headerFooter = headerFooter;
     merged.watermark = mergeWatermarkSettings(loaded?.watermark);
     this.settings = merged;

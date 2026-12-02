@@ -17,6 +17,7 @@ export default {
   },
   settings: {
     showTitle: "Add file name as title",
+    defaultScale: "Default scale (%)",
     displayHeader: "Display headers",
     displayFooter: "Display footer",
     printBackground: "Print background",
@@ -58,6 +59,7 @@ export default {
     watermarkLogoClear: "Clear",
     watermarkLogoLayout: "Logo layout",
     watermarkLogoWidth: "Logo width (pt)",
+    watermarkLogoRandomRotate: "Random logo rotation",
     watermarkLayoutTile: "Tiled diagonally",
     watermarkLayoutCenter: "Centered",
     watermarkOpacity: "Opacity (%)",

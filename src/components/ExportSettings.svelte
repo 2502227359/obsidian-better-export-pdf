@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { debounce } from "obsidian";
   import type BetterExportPdfPlugin from "../main";
   import type { ExportConfigType, ExportConfigModal } from "../modal";
   import { settingToggle, settingDropdown, settingSlider, settingButton, settingDoubleText, settingText } from "../actions";
@@ -50,6 +51,18 @@
       handleExport();
     }
   }
+
+  const persistScale = debounce(
+    (scaleValue: number) => {
+      plugin.settings.prevConfig = {
+        ...(plugin.settings.prevConfig ?? {}),
+        scale: scaleValue,
+      } as ExportConfigType;
+      void plugin.saveSettings();
+    },
+    300,
+    true,
+  );
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -166,10 +179,11 @@
   <div
     use:settingSlider={{
       name: i18n.exportDialog.downscalePercent,
-      limits: [0, 200, 1],
+      limits: [10, 200, 1],
       value: config.scale,
       onChange: (value) => {
         config.scale = value;
+        persistScale(value);
       },
     }}
   ></div>

@@ -21,6 +21,7 @@ export default {
 
   settings: {
     showTitle: "将笔记名作为标题",
+    defaultScale: "默认缩放值 (%)",
     displayHeader: "显示页眉",
     displayFooter: "显示页脚",
     printBackground: "打印背景",
@@ -62,6 +63,7 @@ export default {
     watermarkLogoClear: "清除",
     watermarkLogoLayout: "Logo 布局",
     watermarkLogoWidth: "Logo 宽度 (pt)",
+    watermarkLogoRandomRotate: "Logo 随机旋转角度",
     watermarkLayoutTile: "斜向平铺",
     watermarkLayoutCenter: "页面居中",
     watermarkOpacity: "不透明度 (%)",

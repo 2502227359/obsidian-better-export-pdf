@@ -72,13 +72,17 @@ export class ExportConfigModal extends Modal {
 
     const prevConfig = { ...(plugin.settings.prevConfig ?? {}) };
     delete prevConfig.watermarkTextOverride;
+    const defaultScale = plugin.settings.defaultScale ?? 100;
+    if (typeof prevConfig.scale !== "number" || prevConfig.scale < 10 || prevConfig.scale > 200) {
+      delete prevConfig.scale;
+    }
 
     this.defaultConfig = {
       pageSize: "A4",
       marginType: "1",
       showTitle: plugin.settings.showTitle ?? true,
       open: true,
-      scale: 100,
+      scale: defaultScale,
       landscape: false,
       marginTop: "10",
       marginBottom: "10",

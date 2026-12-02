@@ -15,6 +15,7 @@ export interface WatermarkSettings {
   logoFileName: string;
   logoLayout: WatermarkLayout;
   logoWidth: number;
+  logoRandomRotate: boolean;
   opacity: number;
   rotate: number;
   gapX: number;
@@ -50,6 +51,7 @@ export const DEFAULT_WATERMARK_SETTINGS: WatermarkSettings = {
   logoFileName: "",
   logoLayout: "center",
   logoWidth: 180,
+  logoRandomRotate: false,
   opacity: 0.12,
   rotate: 30,
   gapX: 140,
@@ -98,6 +100,10 @@ export function mergeWatermarkSettings(raw?: Partial<WatermarkSettings>): Waterm
     logoFileName: typeof src.logoFileName === "string" ? src.logoFileName : DEFAULT_WATERMARK_SETTINGS.logoFileName,
     logoLayout,
     logoWidth: clampNumber(src.logoWidth, DEFAULT_WATERMARK_SETTINGS.logoWidth, 20, 800),
+    logoRandomRotate:
+      typeof src.logoRandomRotate === "boolean"
+        ? src.logoRandomRotate
+        : DEFAULT_WATERMARK_SETTINGS.logoRandomRotate,
     opacity: clampNumber(src.opacity, DEFAULT_WATERMARK_SETTINGS.opacity, 0.02, 0.5),
     rotate: clampNumber(src.rotate, DEFAULT_WATERMARK_SETTINGS.rotate, -90, 90),
     gapX: clampNumber(src.gapX, DEFAULT_WATERMARK_SETTINGS.gapX, 20, 600),
@@ -412,9 +418,27 @@ export async function normalizeImageFileToPngDataUrl(file: File, maxDimension = 
   }
 }
 
+export function pickRandomLogoAngle(
+  prevAngle: number | null,
+  randomFn: () => number = Math.random,
+  minDeg = -35,
+  maxDeg = 35,
+): number {
+  const span = maxDeg - minDeg + 1;
+  const draw = () => Math.min(maxDeg, Math.max(minDeg, Math.floor(randomFn() * span) + minDeg));
+  let angle = draw();
+  if (prevAngle !== null) {
+    for (let i = 0; i < 3 && Math.abs(angle - prevAngle) < 10; i++) {
+      angle = draw();
+    }
+  }
+  return angle;
+}
+
 export interface ApplyWatermarkDeps {
   renderTextPng?: typeof renderTextToPngBytes;
   onWarn?: (msg: string) => void;
+  random?: () => number;
 }
 
 export async function applyWatermarkToPdf(
@@ -472,6 +496,8 @@ export async function applyWatermarkToPdf(
   }
 
   const pages = pdfDoc.getPages();
+  const randomFn = deps.random ?? Math.random;
+  let lastLogoCenterAngle: number | null = null;
   let modified = false;
 
   for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
@@ -482,6 +508,7 @@ export async function applyWatermarkToPdf(
     const image = kind === "text" ? textImage! : logoImage!;
     const rawDim = kind === "text" ? textDim! : logoDim!;
     const layout = kind === "text" ? config.textLayout : config.logoLayout;
+    const useRandomLogoAngle = kind === "logo" && config.logoRandomRotate;
 
     const cropBox = page.getCropBox();
     const box =
@@ -497,14 +524,19 @@ export async function applyWatermarkToPdf(
       const drawH = rawDim.height * fitScale;
       const cx = box.x + box.width / 2;
       const cy = box.y + box.height / 2;
-      const origin = calcRotatedOrigin(cx, cy, drawW, drawH, config.rotate);
+      let angle = config.rotate;
+      if (useRandomLogoAngle) {
+        angle = pickRandomLogoAngle(lastLogoCenterAngle, randomFn);
+        lastLogoCenterAngle = angle;
+      }
+      const origin = calcRotatedOrigin(cx, cy, drawW, drawH, angle);
 
       page.drawImage(image, {
         x: origin.x,
         y: origin.y,
         width: drawW,
         height: drawH,
-        rotate: degrees(config.rotate),
+        rotate: degrees(angle),
         opacity: config.opacity,
         blendMode: BlendMode.Multiply,
       });
@@ -512,13 +544,14 @@ export async function applyWatermarkToPdf(
     } else {
       const centers = computeTileCenters(box, rawDim.width, rawDim.height, config.gapX, config.gapY);
       for (const { cx, cy } of centers) {
-        const origin = calcRotatedOrigin(cx, cy, rawDim.width, rawDim.height, config.rotate);
+        const angle = useRandomLogoAngle ? pickRandomLogoAngle(null, randomFn) : config.rotate;
+        const origin = calcRotatedOrigin(cx, cy, rawDim.width, rawDim.height, angle);
         page.drawImage(image, {
           x: origin.x,
           y: origin.y,
           width: rawDim.width,
           height: rawDim.height,
-          rotate: degrees(config.rotate),
+          rotate: degrees(angle),
           opacity: config.opacity,
           blendMode: BlendMode.Multiply,
         });

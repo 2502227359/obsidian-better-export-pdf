@@ -73,6 +73,24 @@ export default class ConfigSettingTab extends PluginSettingTab {
     );
 
     new Setting(containerEl)
+      .setName(this.i18n.settings.defaultScale)
+      .setDesc(`${this.plugin.settings.defaultScale}%`)
+      .addSlider((slider) => {
+        slider
+          .setLimits(10, 200, 1)
+          .setValue(this.plugin.settings.defaultScale)
+          .setDynamicTooltip()
+          .onChange(async (value) => {
+            this.plugin.settings.defaultScale = value;
+            if (this.plugin.settings.prevConfig) {
+              this.plugin.settings.prevConfig.scale = value;
+            }
+            slider.sliderEl.closest(".setting-item")?.querySelector(".setting-item-description")?.setText(`${value}%`);
+            await this.plugin.saveSettings();
+          });
+      });
+
+    new Setting(containerEl)
       .setName(this.i18n.settings.printBackground)
       .setDesc("Whether to print background graphics")
       .addToggle((toggle) =>
@@ -408,6 +426,17 @@ export default class ConfigSettingTab extends PluginSettingTab {
           });
       });
 
+    new Setting(logoGroupEl)
+      .setName(this.i18n.settings.watermarkLogoRandomRotate)
+      .setDesc("Randomly tilt logo watermark between -35° and +35° across pages/tiles")
+      .addToggle((toggle) => {
+        toggle.setValue(wm.logoRandomRotate).onChange(async (value) => {
+          wm.logoRandomRotate = value;
+          updateWatermarkVisibility();
+          await this.plugin.saveSettings();
+        });
+      });
+
     // Common watermark appearance
     const initialOpacityPct = Math.round(wm.opacity * 100);
     new Setting(containerEl)
@@ -425,7 +454,7 @@ export default class ConfigSettingTab extends PluginSettingTab {
           });
       });
 
-    new Setting(containerEl)
+    const fixedRotateSetting = new Setting(containerEl)
       .setName(this.i18n.settings.watermarkRotate)
       .setDesc(`${wm.rotate}°`)
       .addSlider((slider) => {
@@ -481,6 +510,7 @@ export default class ConfigSettingTab extends PluginSettingTab {
       textGroupEl.hidden = !showText;
       logoGroupEl.hidden = !showLogo;
       tileGapGroupEl.hidden = !needsTileGap;
+      fixedRotateSetting.settingEl.hidden = wm.mode === "logo" && wm.logoRandomRotate;
     };
     updateWatermarkVisibility();
 

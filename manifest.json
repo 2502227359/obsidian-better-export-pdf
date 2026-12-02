@@ -1,7 +1,7 @@
 {
   "id": "better-export-pdf-local",
   "name": "Better Export PDF Local",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "minAppVersion": "0.15.0",
   "description": "Local maintained PDF export plugin with large-document performance fixes.",
   "author": "coolmochi",
