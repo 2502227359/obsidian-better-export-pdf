@@ -11,6 +11,8 @@
   import { icon } from "../actions";
   import { initRenderStates, completeRenderState, type RenderState } from "../utils/renderStates";
   import { PageSizeCalculator } from "../utils/pageSize";
+  import { resolveObsidianFontFamily } from "../headerFooter";
+  import { resolveEffectiveWatermark } from "../watermark";
   import pLimit from "p-limit";
   const fs = require("fs").promises;
 
@@ -123,6 +125,21 @@
     });
   }
 
+  function buildExtraForDoc(docItem: DocType) {
+    const fontFamily = resolveObsidianFontFamily(modal.app, settings.headerFooter?.fontFamily);
+    const docTitle =
+      docItem.frontMatter?.title ?? docItem.file?.basename ?? (docItem.doc instanceof Document ? docItem.doc.title : "");
+    const watermark = resolveEffectiveWatermark(settings.watermark, {
+      modalEnabled: config.watermarkEnabled,
+      modalTextOverride: config.watermarkTextOverride,
+      frontMatter: docItem.frontMatter,
+      title: docTitle,
+      preferModalOverFrontMatter: !modal.multiplePdf,
+      fontFamily,
+    });
+    return { fontFamily, watermark };
+  }
+
   export async function handlePrintToPDF() {
     const title = (modal.file as TFile)?.basename ?? modal.file?.name;
 
@@ -131,14 +148,20 @@
       if (outputPath) {
         await Promise.all(
           webviews.map(async (wb, i) => {
-            await exportToPDF(`${outputPath}/${docs[i].file.basename}.pdf`, { ...settings, ...config }, wb, docs[i]);
+            await exportToPDF(
+              `${outputPath}/${docs[i].file.basename}.pdf`,
+              { ...settings, ...config },
+              wb,
+              docs[i],
+              buildExtraForDoc(docs[i]),
+            );
           }),
         );
       }
     } else {
       const outputFile = await getOutputFile(title, settings.isTimestamp);
       if (outputFile) {
-        await exportToPDF(outputFile, { ...settings, ...config }, webviews[0], docs[0]);
+        await exportToPDF(outputFile, { ...settings, ...config }, webviews[0], docs[0], buildExtraForDoc(docs[0]));
       }
     }
   }

@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from "svelte";
   import type BetterExportPdfPlugin from "../main";
   import type { ExportConfigType, ExportConfigModal, DocType, FileListType, DocV2Type } from "../modal";
-  import { TFile } from "obsidian";
+  import { Notice, TFile, loadPdfJs } from "obsidian";
   import {
     activatePrintElement,
     fixDocV2,
@@ -16,7 +16,6 @@
   import pLimit from "p-limit";
   import { icon, mountCanvas, mountNode } from "../actions";
   const fs = require("fs").promises;
-  import { loadPdfJs } from "obsidian";
   import * as os from "os";
   import * as path from "path";
   import { editPDF, getOutputFile, getOutputPath, makePrintOptions } from "../pdf";
@@ -24,6 +23,8 @@
   import { Mutex } from "../utils/mutex";
   import { initRenderStates, completeRenderState, type RenderState } from "../utils/renderStates";
   import { PageSizeCalculator } from "../utils/pageSize";
+  import { resolveObsidianFontFamily } from "../headerFooter";
+  import { applyWatermarkToPdfBytes, resolveEffectiveWatermark } from "../watermark";
 
   const AUTO_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
   const AUTO_PREVIEW_MAX_FILES = 40;
@@ -59,7 +60,6 @@
   let pdfPreviewLimitMessage = $state("");
   let pdfRenderPromise: Promise<void> | null = null;
 
-  const printOptions = $derived(makePrintOptions({ ...settings, ...config }));
   const pageSizeCalc = new PageSizeCalculator(config);
 
   export function calcPageSize() {
@@ -215,9 +215,18 @@
     frontMatter?: DocType["frontMatter"];
     onlyPreview?: boolean;
   }) {
-    console.debug("printOptions:", printOptions);
+    const resolvedFrontMatter = frontMatter ?? docs[0]?.frontMatter;
+    const fontFamily = resolveObsidianFontFamily(modal.app, settings.headerFooter?.fontFamily);
+    const resolvedTitle = resolvedFrontMatter?.title ?? title;
+    const currentPrintOptions = makePrintOptions(
+      { ...settings, ...config },
+      resolvedFrontMatter,
+      { fontFamily, title: resolvedTitle },
+    );
+
+    console.debug("printOptions:", currentPrintOptions);
     const pdfOptions = {
-      ...printOptions,
+      ...currentPrintOptions,
       filepath: outputFile,
     };
 
@@ -226,7 +235,24 @@
       document.title = title;
       await printToPdf(el, pdfOptions);
     });
+
+    const resolvedWatermark = resolveEffectiveWatermark(settings.watermark, {
+      modalEnabled: config.watermarkEnabled,
+      modalTextOverride: config.watermarkTextOverride,
+      frontMatter: resolvedFrontMatter,
+      title: resolvedTitle,
+      preferModalOverFrontMatter: !modal.multiplePdf,
+      fontFamily,
+    });
+
     if (onlyPreview) {
+      if (resolvedWatermark.enabled) {
+        const rawBytes = new Uint8Array(await fs.readFile(outputFile));
+        const watermarked = await applyWatermarkToPdfBytes(rawBytes, resolvedWatermark);
+        if (watermarked !== rawBytes) {
+          await fs.writeFile(outputFile, watermarked);
+        }
+      }
       return;
     }
 
@@ -234,9 +260,11 @@
 
     data = await editPDF(data, {
       headings: getHeadingTree(el as unknown as Document),
-      frontMatter: frontMatter ?? docs[0]?.frontMatter,
+      frontMatter: resolvedFrontMatter,
       displayMetadata: settings?.displayMetadata,
       maxLevel: safeParseInt(settings?.maxLevel, 6),
+      watermark: resolvedWatermark,
+      onWatermarkWarn: (msg) => new Notice(msg),
     });
 
     await fs.writeFile(outputFile, data);
@@ -415,7 +443,13 @@
         }
       }
 
-      const key = JSON.stringify($state.snapshot(config));
+      const fontFamily = resolveObsidianFontFamily(modal.app, settings.headerFooter?.fontFamily);
+      const key = JSON.stringify({
+        config: $state.snapshot(config),
+        watermark: settings.watermark,
+        headerFooter: settings.headerFooter,
+        fontFamily,
+      });
       await cleanupPdfCache(key);
       if (!pdfCaches[key]) {
         // 生成一个唯一的文件名
@@ -475,6 +509,8 @@
       "displayHeader",
       "displayFooter",
       "showTitle",
+      "watermarkEnabled",
+      "watermarkTextOverride",
     ];
 
     for (const _key of keys) {

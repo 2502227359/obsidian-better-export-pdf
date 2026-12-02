@@ -32,6 +32,9 @@ export interface ExportConfigType {
   cssSnippet?: string;
 
   multiple?: boolean;
+
+  watermarkEnabled?: boolean;
+  watermarkTextOverride?: string;
 }
 
 export type DocType = { doc: Document | HTMLDivElement; frontMatter?: FrontMatterCache; file: TFile };
@@ -54,6 +57,8 @@ export class ExportConfigModal extends Modal {
   multiplePdf?: boolean;
 
   i18n: Lang;
+  watermarkEnabledFromFrontMatter = false;
+  watermarkTextFromFrontMatter = false;
 
   // Svelte component instance
   private component?: ReturnType<typeof mount>;
@@ -64,6 +69,9 @@ export class ExportConfigModal extends Modal {
     this.file = file;
     this.i18n = i18n.current;
     this.multiplePdf = multiplePdf;
+
+    const prevConfig = { ...(plugin.settings.prevConfig ?? {}) };
+    delete prevConfig.watermarkTextOverride;
 
     this.defaultConfig = {
       pageSize: "A4",
@@ -79,8 +87,22 @@ export class ExportConfigModal extends Modal {
       displayHeader: plugin.settings.displayHeader ?? true,
       displayFooter: plugin.settings.displayFooter ?? true,
       cssSnippet: "0",
-      ...(plugin.settings.prevConfig ?? {}),
+      watermarkEnabled: plugin.settings.watermark?.enabled ?? false,
+      watermarkTextOverride: "",
+      ...prevConfig,
     } as ExportConfigType;
+
+    if (file instanceof TFile && !multiplePdf) {
+      const fm = this.getFileCache(file)?.frontmatter;
+      if (typeof fm?.watermark === "boolean") {
+        this.defaultConfig.watermarkEnabled = fm.watermark;
+        this.watermarkEnabledFromFrontMatter = true;
+      }
+      if (typeof fm?.watermarkText === "string") {
+        this.defaultConfig.watermarkTextOverride = fm.watermarkText;
+        this.watermarkTextFromFrontMatter = true;
+      }
+    }
   }
 
   // ── Lifecycle ───────────────────────────────────────────

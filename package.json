@@ -1,6 +1,6 @@
 {
   "name": "obsidian-better-export-pdf-local",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Local maintained Obsidian PDF export plugin with large-document performance fixes.",
   "main": "main.js",
   "scripts": {
@@ -11,7 +11,7 @@
     "version": "node version-bump.mjs && git add manifest.json versions.json"
   },
   "keywords": [],
-  "author": "",
+  "author": "coolmochi",
   "license": "MIT",
   "devDependencies": {
     "@eslint/js": "^9.7.0",
@@ -40,10 +40,10 @@
   "obsidian": {
     "id": "better-export-pdf-local",
     "name": "Better Export PDF Local",
-    "version": "2.0.4",
+    "version": "2.0.5",
     "minAppVersion": "0.15.0",
     "description": "Local maintained PDF export plugin with large-document performance fixes.",
-    "author": "Local maintenance fork",
+    "author": "coolmochi",
     "isDesktopOnly": true
   }
 }

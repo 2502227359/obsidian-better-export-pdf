@@ -75,6 +75,30 @@ export const settingToggle: Action<HTMLElement, BaseSetting & { value: boolean; 
   };
 };
 
+// Text Action
+export const settingText: Action<
+  HTMLElement,
+  BaseSetting & { placeholder?: string; value: string; isDebounce?: boolean; onChange: (v: string) => void }
+> = (node, params) => {
+  const setting = new Setting(node).setName(params.name);
+  if (params.desc) setting.setDesc(params.desc);
+
+  setting.addText((text) => {
+    text.inputEl.style.width = "140px";
+    if (params.placeholder) text.setPlaceholder(params.placeholder);
+    text.setValue(params.value);
+    const handler = params.isDebounce ? debounce(params.onChange, 400, true) : params.onChange;
+    text.onChange(handler);
+  });
+
+  promote(node, setting);
+  return {
+    destroy() {
+      node.empty();
+    },
+  };
+};
+
 // Dropdown Action
 export const settingDropdown: Action<
   HTMLElement,

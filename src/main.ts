@@ -3,6 +3,12 @@ import i18n, { type Lang } from "./i18n";
 import { ExportConfigModal, type ExportConfigType } from "./modal";
 import ConfigSettingTab from "./setting";
 import { traverseFolder } from "./utils";
+import {
+  DEFAULT_HEADER_FOOTER_SETTINGS,
+  mergeHeaderFooterSettings,
+  type HeaderFooterSettings,
+} from "./headerFooter";
+import { DEFAULT_WATERMARK_SETTINGS, mergeWatermarkSettings, type WatermarkSettings } from "./watermark";
 const fs = require("fs").promises;
 import path from "path";
 
@@ -18,6 +24,9 @@ export interface BetterExportPdfPluginSettings {
   displayFooter: boolean;
   headerTemplate: string;
   footerTemplate: string;
+  headerFooter: HeaderFooterSettings;
+
+  watermark: WatermarkSettings;
 
   printBackground: boolean;
   generateTaggedPDF: boolean;
@@ -31,14 +40,20 @@ export interface BetterExportPdfPluginSettings {
   version: string;
 }
 
+const DEFAULT_HEADER_TEMPLATE = `<div style="width: 100vw;font-size:10px;text-align:center;"><span class="title"></span></div>`;
+const DEFAULT_FOOTER_TEMPLATE = `<div style="width: 100vw;font-size:10px;text-align:center;"><span class="pageNumber"></span> / <span class="totalPages"></span></div>`;
+
 const DEFAULT_SETTINGS: BetterExportPdfPluginSettings = {
   showTitle: true,
   maxLevel: "6",
 
   displayHeader: true,
   displayFooter: true,
-  headerTemplate: `<div style="width: 100vw;font-size:10px;text-align:center;"><span class="title"></span></div>`,
-  footerTemplate: `<div style="width: 100vw;font-size:10px;text-align:center;"><span class="pageNumber"></span> / <span class="totalPages"></span></div>`,
+  headerTemplate: DEFAULT_HEADER_TEMPLATE,
+  footerTemplate: DEFAULT_FOOTER_TEMPLATE,
+  headerFooter: { ...DEFAULT_HEADER_FOOTER_SETTINGS },
+
+  watermark: { ...DEFAULT_WATERMARK_SETTINGS },
 
   printBackground: false,
   generateTaggedPDF: false,
@@ -182,7 +197,24 @@ export default class BetterExportPdfPlugin extends Plugin {
 
   onunload() {}
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const loaded = (await this.loadData()) as Partial<BetterExportPdfPluginSettings> | null;
+    const merged = Object.assign({}, DEFAULT_SETTINGS, loaded ?? {});
+
+    const hasExplicitHeaderFooter = Boolean(loaded && "headerFooter" in loaded && loaded.headerFooter);
+    const headerFooter = mergeHeaderFooterSettings(loaded?.headerFooter);
+    if (!hasExplicitHeaderFooter && loaded) {
+      const hasCustomHeader =
+        typeof loaded.headerTemplate === "string" && loaded.headerTemplate !== DEFAULT_HEADER_TEMPLATE;
+      const hasCustomFooter =
+        typeof loaded.footerTemplate === "string" && loaded.footerTemplate !== DEFAULT_FOOTER_TEMPLATE;
+      if (hasCustomHeader || hasCustomFooter) {
+        headerFooter.useCustomHtml = true;
+      }
+    }
+
+    merged.headerFooter = headerFooter;
+    merged.watermark = mergeWatermarkSettings(loaded?.watermark);
+    this.settings = merged;
   }
 
   async saveSettings() {

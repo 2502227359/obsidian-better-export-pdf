@@ -32,7 +32,19 @@
   }
 
   export async function handleExport() {
-    plugin.settings.prevConfig = config;
+    const prevConfigToSave: ExportConfigType = { ...$state.snapshot(config) };
+    delete prevConfigToSave.watermarkTextOverride;
+    if (
+      modal.watermarkEnabledFromFrontMatter &&
+      prevConfigToSave.watermarkEnabled === modal.defaultConfig.watermarkEnabled
+    ) {
+      if (plugin.settings.prevConfig?.watermarkEnabled !== undefined) {
+        prevConfigToSave.watermarkEnabled = plugin.settings.prevConfig.watermarkEnabled;
+      } else {
+        delete prevConfigToSave.watermarkEnabled;
+      }
+    }
+    plugin.settings.prevConfig = prevConfigToSave;
     await plugin.saveSettings();
 
     if (config["pageSize"] == "Custom") {

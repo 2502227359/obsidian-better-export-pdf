@@ -1,7 +1,7 @@
 <script lang="ts">
   import type BetterExportPdfPlugin from "../main";
   import type { ExportConfigType, ExportConfigModal } from "../modal";
-  import { settingToggle, settingDropdown, settingSlider, settingButton, settingDoubleText } from "../actions";
+  import { settingToggle, settingDropdown, settingSlider, settingButton, settingDoubleText, settingText } from "../actions";
 
   let {
     modal,
@@ -25,6 +25,9 @@
   // ── Derived visibility states ──────────────────────────
   let showCustomSize = $derived(config.pageSize === "Custom");
   let showCustomMargin = $derived(config.marginType === "3");
+  let showWatermarkTextOverride = $derived(
+    Boolean(config.watermarkEnabled) && settings.watermark?.mode !== "logo",
+  );
 
   // ── Page sizes ─────────────────────────────────────────
   const pageSizes = ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "Legal", "Letter", "Tabloid", "Ledger", "Custom"];
@@ -206,6 +209,33 @@
       },
     }}
   ></div>
+
+  <!-- Add Watermark -->
+  <div
+    use:settingToggle={{
+      name: i18n.exportDialog.addWatermark,
+      tooltip: "Overlay background watermark on exported PDF",
+      value: Boolean(config.watermarkEnabled),
+      onChange: (value) => {
+        config.watermarkEnabled = value;
+      },
+    }}
+  ></div>
+
+  <!-- Watermark Text Override -->
+  {#if showWatermarkTextOverride}
+    <div
+      use:settingText={{
+        name: i18n.exportDialog.watermarkText,
+        placeholder: i18n.exportDialog.watermarkTextPlaceholder,
+        value: config.watermarkTextOverride ?? "",
+        isDebounce: true,
+        onChange: (value) => {
+          config.watermarkTextOverride = value;
+        },
+      }}
+    ></div>
+  {/if}
 
   <!-- Open after export -->
   <div

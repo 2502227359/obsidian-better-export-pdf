@@ -1,11 +1,19 @@
 import electron, { type WebviewTag } from "electron";
 const fs = require("fs").promises;
-import { type FrontMatterCache } from "obsidian";
+import { Notice, type FrontMatterCache } from "obsidian";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRef, StandardFonts } from "pdf-lib";
 
 import type { BetterExportPdfPluginSettings } from "./main";
 import type { DocType, PageSizeType, ExportConfigType } from "./modal";
 import { TreeNode, getHeadingTree, safeParseFloat, safeParseInt, renderTemplate } from "./utils";
+import {
+  buildFooterHtml,
+  buildHeaderHtml,
+  injectFontIntoCustomTemplate,
+  mergeHeaderFooterSettings,
+  resolveObsidianFontFamily,
+} from "./headerFooter";
+import { applyWatermarkToPdf, type ResolvedWatermarkConfig } from "./watermark";
 
 interface TPosition {
   [key: string]: number[];
@@ -309,6 +317,14 @@ export type PdfFrontMatterCache = {
   // header/footer
   headerTemplate?: string;
   footerTemplate?: string;
+  headerText?: string;
+  footerRightText?: string;
+
+  // watermark
+  watermark?: boolean;
+  watermarkMode?: string;
+  watermarkText?: string;
+  watermarkOpacity?: number;
 } & FrontMatterCache;
 
 export type EditPDFParamType = {
@@ -316,12 +332,14 @@ export type EditPDFParamType = {
   maxLevel: number;
   displayMetadata?: boolean;
   frontMatter?: PdfFrontMatterCache;
+  watermark?: ResolvedWatermarkConfig;
+  onWatermarkWarn?: (msg: string) => void;
 };
 
 // add outlines
 export async function editPDF(
   data: Uint8Array,
-  { headings, maxLevel, frontMatter, displayMetadata }: EditPDFParamType,
+  { headings, maxLevel, frontMatter, displayMetadata, watermark, onWatermarkWarn }: EditPDFParamType,
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.load(data);
   const posistions = await getDestPosition(pdfDoc);
@@ -333,6 +351,9 @@ export async function editPDF(
   setOutline(pdfDoc, outlines);
   if (displayMetadata) {
     setMetadata(pdfDoc, frontMatter ?? {});
+  }
+  if (watermark?.enabled) {
+    await applyWatermarkToPdf(pdfDoc, watermark, { onWarn: onWatermarkWarn });
   }
   data = await pdfDoc.save();
   return data;
@@ -383,41 +404,73 @@ function mergeObj(obj1: any, obj2: any, props: string[]) {
 export function makePrintOptions(
   config: ExportConfigType & BetterExportPdfPluginSettings,
   frontMatter?: FrontMatterCache,
+  extra?: { fontFamily?: string; title?: string },
 ): electron.PrintToPDFOptions {
-  config = mergeObj(config, frontMatter, ["headerTemplate", "footerTemplate"]);
+  const mergedConfig = mergeObj(config, frontMatter, ["headerTemplate", "footerTemplate"]);
+  const headerFooter = mergeHeaderFooterSettings(config.headerFooter);
+  const fontFamily = extra?.fontFamily || resolveObsidianFontFamily(undefined, headerFooter.fontFamily);
 
-  let pageSize = config["pageSize"] as PageSizeType;
-  if (config["pageSize"] == "Custom" && config["pageWidth"] && config["pageHeight"]) {
+  const hasCustomFmHeader =
+    typeof frontMatter?.headerTemplate === "string" && frontMatter.headerTemplate.trim().length > 0;
+  const hasCustomFmFooter =
+    typeof frontMatter?.footerTemplate === "string" && frontMatter.footerTemplate.trim().length > 0;
+
+  let headerTemplate = "<span></span>";
+  if (mergedConfig["displayHeader"]) {
+    if (headerFooter.useCustomHtml || hasCustomFmHeader) {
+      const rendered = renderTemplate(mergedConfig["headerTemplate"], frontMatter ?? {});
+      headerTemplate = injectFontIntoCustomTemplate(rendered, fontFamily);
+    } else {
+      headerTemplate = buildHeaderHtml(headerFooter, fontFamily, {
+        title: extra?.title,
+        frontMatter: frontMatter ?? {},
+      });
+    }
+  }
+
+  let footerTemplate = "<span></span>";
+  if (mergedConfig["displayFooter"]) {
+    if (headerFooter.useCustomHtml || hasCustomFmFooter) {
+      const rendered = renderTemplate(mergedConfig["footerTemplate"], frontMatter ?? {});
+      footerTemplate = injectFontIntoCustomTemplate(rendered, fontFamily);
+    } else {
+      footerTemplate = buildFooterHtml(headerFooter, fontFamily, {
+        title: extra?.title,
+        frontMatter: frontMatter ?? {},
+      });
+    }
+  }
+
+  let pageSize = mergedConfig["pageSize"] as PageSizeType;
+  if (mergedConfig["pageSize"] == "Custom" && mergedConfig["pageWidth"] && mergedConfig["pageHeight"]) {
     pageSize = {
-      width: safeParseFloat(config["pageWidth"], 210) / 25.4,
-      height: safeParseFloat(config["pageHeight"], 297) / 25.4,
+      width: safeParseFloat(mergedConfig["pageWidth"], 210) / 25.4,
+      height: safeParseFloat(mergedConfig["pageHeight"], 297) / 25.4,
     };
   }
 
-  let scale = config?.["scale"] ?? 100;
+  let scale = mergedConfig?.["scale"] ?? 100;
   if (scale > 200 || scale < 10) {
     scale = 100;
   }
   const printOptions: electron.PrintToPDFOptions = {
-    landscape: config?.["landscape"],
-    printBackground: config?.["printBackground"],
-    generateTaggedPDF: config?.["generateTaggedPDF"],
+    landscape: mergedConfig?.["landscape"],
+    printBackground: mergedConfig?.["printBackground"],
+    generateTaggedPDF: mergedConfig?.["generateTaggedPDF"],
     pageSize,
     scale: scale / 100,
     margins: {
       marginType: "default",
     },
-    displayHeaderFooter: config["displayHeader"] || config["displayFooter"],
-    headerTemplate: config["displayHeader"]
-      ? renderTemplate(config["headerTemplate"], frontMatter ?? {})
-      : "<span></span>",
-    footerTemplate: config["displayFooter"]
-      ? renderTemplate(config["footerTemplate"], frontMatter ?? {})
-      : "<span></span>",
+    displayHeaderFooter:
+      (Boolean(mergedConfig["displayHeader"]) && headerTemplate !== "<span></span>") ||
+      (Boolean(mergedConfig["displayFooter"]) && footerTemplate !== "<span></span>"),
+    headerTemplate,
+    footerTemplate,
     // generateDocumentOutline: true,
   };
 
-  if (config.marginType == "0") {
+  if (mergedConfig.marginType == "0") {
     printOptions["margins"] = {
       marginType: "custom",
       top: 0,
@@ -425,11 +478,11 @@ export function makePrintOptions(
       left: 0,
       right: 0,
     };
-  } else if (config.marginType == "1") {
+  } else if (mergedConfig.marginType == "1") {
     printOptions["margins"] = {
       marginType: "default",
     };
-  } else if (config.marginType == "2") {
+  } else if (mergedConfig.marginType == "2") {
     printOptions["margins"] = {
       marginType: "custom",
       top: 0.1,
@@ -437,14 +490,14 @@ export function makePrintOptions(
       left: 0.1,
       right: 0.1,
     };
-  } else if (config.marginType == "3") {
+  } else if (mergedConfig.marginType == "3") {
     // Custom Margin
     printOptions["margins"] = {
       marginType: "custom",
-      top: safeParseFloat(config["marginTop"], 0) / 25.4,
-      bottom: safeParseFloat(config["marginBottom"], 0) / 25.4,
-      left: safeParseFloat(config["marginLeft"], 0) / 25.4,
-      right: safeParseFloat(config["marginRight"], 0) / 25.4,
+      top: safeParseFloat(mergedConfig["marginTop"], 0) / 25.4,
+      bottom: safeParseFloat(mergedConfig["marginBottom"], 0) / 25.4,
+      left: safeParseFloat(mergedConfig["marginLeft"], 0) / 25.4,
+      right: safeParseFloat(mergedConfig["marginRight"], 0) / 25.4,
     };
   }
   return printOptions;
@@ -454,11 +507,13 @@ export async function exportToPDF(
   outputFile: string,
   config: ExportConfigType & BetterExportPdfPluginSettings,
   w: WebviewTag,
-  { doc, frontMatter }: DocType,
+  { doc, frontMatter, file }: DocType,
+  extra?: { fontFamily?: string; watermark?: ResolvedWatermarkConfig },
 ) {
   console.debug("output pdf:", outputFile);
 
-  const printOptions = makePrintOptions(config, frontMatter);
+  const title = frontMatter?.title ?? file?.basename ?? (doc instanceof Document ? doc.title : undefined);
+  const printOptions = makePrintOptions(config, frontMatter, { fontFamily: extra?.fontFamily, title });
 
   try {
     let data = await w.printToPDF(printOptions);
@@ -468,6 +523,8 @@ export async function exportToPDF(
       frontMatter,
       displayMetadata: config?.displayMetadata,
       maxLevel: safeParseInt(config?.maxLevel, 6),
+      watermark: extra?.watermark,
+      onWatermarkWarn: (msg) => new Notice(msg),
     });
 
     await fs.writeFile(outputFile, data);

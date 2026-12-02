@@ -96,6 +96,32 @@
   }
 }
 
+.bep-watermark-logo-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bep-watermark-logo-preview {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  padding: 2px;
+}
+
+.bep-watermark-logo-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
 /* 必须有此样式, 否则大纲锚点失效 */
 @media print {
   .print .markdown-preview-view {
